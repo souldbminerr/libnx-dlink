@@ -70,8 +70,23 @@ static dlink_loader_t *dlink_loaders[] = {
     &dlink_loader_dnro,
 };
 
-static Result dlink_load_module(FILE *f, const char *name_src, dlink_module_t **out,
-                                bool is_global) {
+static bool dlink_attach_existing(FILE *f, const char *origin, bool is_global,
+                                  dlink_module_t **out) {
+  dlink_module_t *existing = dlink_find_module_by_origin(origin);
+  if (existing == NULL) {
+    return false;
+  }
+  fclose(f);
+  dlink_incref_module(existing);
+  if (is_global) {
+    existing->input.is_global = true;
+  }
+  *out = existing;
+  return true;
+}
+
+static Result dlink_load_module(FILE *f, const char *name_src, const char *origin,
+                                dlink_module_t **out, bool is_global) {
   if (fseek(f, 0, SEEK_END) != 0) {
     fclose(f);
     return DLINK_ERR_FAILED_TO_READ_MODULE;
@@ -114,6 +129,7 @@ static Result dlink_load_module(FILE *f, const char *name_src, dlink_module_t **
 
   module_input_t input;
   input.name = name_src;
+  input.origin = origin;
   input.has_run_basic_relocations = false;
   input.is_global = is_global;
   input.loader = NULL;
@@ -149,7 +165,10 @@ Result dlink_discover_module(const char *name_src, dlink_module_t **out, bool is
       if (f == NULL) {
         return DLINK_ERR_FAILED_TO_FIND_MODULE;
       }
-      return dlink_load_module(f, name_src, out, is_global);
+      if (dlink_attach_existing(f, name, is_global, out)) {
+        return DLINK_OK;
+      }
+      return dlink_load_module(f, name_src, name, out, is_global);
     }
   }
 
@@ -173,7 +192,10 @@ Result dlink_discover_module(const char *name_src, dlink_module_t **out, bool is
       continue;
     }
 
-    return dlink_load_module(f, name_src, out, is_global);
+    if (dlink_attach_existing(f, path, is_global, out)) {
+      return DLINK_OK;
+    }
+    return dlink_load_module(f, name_src, path, out, is_global);
   }
 
   if (len > 3 && strcmp(name + len - 3, ".so") == 0) {

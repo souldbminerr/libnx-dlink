@@ -18,6 +18,17 @@ Result dlink_add_module(module_input_t input, dlink_module_t **out) {
     memcpy(name, input.name, len);
     input.name = name;
   }
+  char *origin = NULL;
+  if (input.origin != NULL) {
+    size_t len = strlen(input.origin) + 1;
+    origin = malloc(len);
+    if (origin == NULL) {
+      free(name);
+      return DLINK_ERR_OUT_OF_MEMORY;
+    }
+    memcpy(origin, input.origin, len);
+    input.origin = origin;
+  }
   dlink_module_t *mod = malloc(sizeof(*mod));
   if (mod == NULL) {
     return DLINK_ERR_OUT_OF_MEMORY;
@@ -29,6 +40,7 @@ Result dlink_add_module(module_input_t input, dlink_module_t **out) {
   module_list_node_t *node = malloc(sizeof(*node));
   if (node == NULL) {
     free(name);
+    free(origin);
     free(mod);
     return DLINK_ERR_OUT_OF_MEMORY;
   }
@@ -179,6 +191,23 @@ fail:
   return r;
 }
 
+dlink_module_t *dlink_find_module_by_origin(const char *origin) {
+  if (origin == NULL) {
+    return NULL;
+  }
+  dlink_list_foreach(&dlink_module_list_head, i) {
+    module_list_node_t *node = dlink_list_entry(module_list_node_t, list, i);
+    if (node->module->input.origin != NULL && strcmp(node->module->input.origin, origin) == 0) {
+      return node->module;
+    }
+  }
+  return NULL;
+}
+
+void dlink_incref_module(dlink_module_t *mod) {
+  mod->refcount++;
+}
+
 Result dlink_decref_module(dlink_module_t *mod) {
   if (--(mod->refcount) == 0) {
     return dlink_destroy_module(mod);
@@ -204,6 +233,7 @@ Result dlink_destroy_module(dlink_module_t *mod) {
     mod->input.loader->unload(&mod->input);
   }
   free((void *)mod->input.name);
+  free((void *)mod->input.origin);
 
   dlink_list_foreach(&dlink_module_list_head, i) {
     module_list_node_t *node = dlink_list_entry(module_list_node_t, list, i);

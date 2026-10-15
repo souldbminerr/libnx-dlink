@@ -135,6 +135,7 @@ typedef enum {
 
 typedef struct {
   const char *name;
+  const char *origin;
   void *base;
   dlink_loader_t *loader;
   void *loader_data;
@@ -179,6 +180,8 @@ void dlink_sha256(const void *data, size_t len, unsigned char out[32]);
 
 Result dlink_add_module(module_input_t input, dlink_module_t **out);
 Result dlink_discover_module(const char *name, dlink_module_t **out, bool is_global);
+dlink_module_t *dlink_find_module_by_origin(const char *origin);
+void dlink_incref_module(dlink_module_t *module);
 Result dlink_decref_module(dlink_module_t *module);
 Result dlink_process_modules(void);
 Result dlink_scan_module(dlink_module_t *mod);
