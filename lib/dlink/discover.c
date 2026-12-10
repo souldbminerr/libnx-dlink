@@ -134,6 +134,7 @@ static Result dlink_load_module(FILE *f, const char *name_src, const char *origi
   input.is_global = is_global;
   input.loader = NULL;
   input.loader_data = NULL;
+  input.has_tls = false;
   input.base = NULL;
 
   for (size_t i = 0; i < sizeof(dlink_loaders) / sizeof(dlink_loaders[0]); i++) {

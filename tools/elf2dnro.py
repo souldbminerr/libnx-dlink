@@ -36,11 +36,14 @@ def main():
     e_phoff, e_phentsize, e_phnum = struct.unpack_from("<QHH", e, 0x20)[0], struct.unpack_from("<H", e, 0x36)[0], struct.unpack_from("<H", e, 0x38)[0]
 
     loads = []
+    tls = None
     for i in range(e_phnum):
         o = e_phoff + i * e_phentsize
         p_type, p_flags, p_offset, p_vaddr, p_paddr, p_filesz, p_memsz, p_align = struct.unpack_from("<IIQQQQQQ", e, o)
         if p_type == 1:
             loads.append((p_vaddr, p_offset, p_filesz, p_memsz, p_flags))
+        elif p_type == 7:
+            tls = (p_vaddr, p_filesz, p_memsz, p_align)
 
     text = ro = rw = None
     for seg in loads:
@@ -105,6 +108,40 @@ def main():
             n_off += 12 + ((namesz + 3) & ~3) + ((descsz + 3) & ~3)
         break
 
+    # Only modules using __tls_get_addr need a template
+    tls_relocs = set()
+    for i in range(e_shnum):
+        o = e_shoff + i * e_shentsize
+        sh_type, = struct.unpack_from("<I", e, o + 4)
+        sh_off, sh_size = struct.unpack_from("<QQ", e, o + 24)
+        if sh_type != 4:  # SHT_RELA
+            continue
+        for r_off in range(sh_off, sh_off + sh_size, 24):
+            r_type = struct.unpack_from("<Q", e, r_off + 8)[0] & 0xFFFFFFFF
+            if r_type in (1028, 1029, 1030, 1031):
+                tls_relocs.add(r_type)
+    if tls_relocs & {1030, 1031}:
+        fail("TLS relocations TPREL64/TLSDESC are unsupported. Please build with -fPIC -mtls-dialect=trad")
+    if not tls_relocs:
+        tls = None
+    elif tls is None:
+        tdata = tbss = None
+        for i in range(e_shnum):
+            o = e_shoff + i * e_shentsize
+            sh_type, sh_flags, sh_addr, sh_off, sh_size = struct.unpack_from("<IQQQQ", e, o + 4)
+            sh_align, = struct.unpack_from("<Q", e, o + 48)
+            if not sh_flags & 0x400:  # SHF_TLS
+                continue
+            if sh_type == 1:
+                tdata = (sh_addr, sh_size, sh_align)
+            elif sh_type == 8:
+                tbss = (sh_addr, sh_size, sh_align)
+        if tdata or tbss:
+            start = min(x[0] for x in (tdata, tbss) if x)
+            end = max(x[0] + x[1] for x in (tdata, tbss) if x)
+            align = max(x[2] for x in (tdata, tbss) if x)
+            tls = (start, tdata[1] if tdata else 0, end - start, align)
+
     hdr = bytearray(0x80)
     struct.pack_into("<I", hdr, 0x00, NRO_MAGIC)
     struct.pack_into("<I", hdr, 0x08, image_size)
@@ -117,9 +154,20 @@ def main():
     hdr[0x40:0x60] = module_id
     img[0x10:0x90] = hdr
 
+    out = bytes(img)
+    if tls is not None:
+        t_vaddr, t_filesz, t_memsz, t_align = tls
+        if not (rw[0] <= t_vaddr and t_vaddr + t_filesz <= rw[0] + rw[2]):
+            fail("TLS initialisation image must lie in the RW segment")
+        if t_align == 0 or t_align & (t_align - 1) or t_align > PAGE:
+            fail("unsupported TLS alignment %#x" % t_align)
+        out += struct.pack("<4sIIIII", b"DTLS", 1, t_vaddr, t_filesz, t_memsz, t_align)
+
     with open(out_path, "wb") as f:
-        f.write(img)
-    print("elf2dnro: %s: image %#x, bss %#x" % (out_path, image_size, bss_size))
+        f.write(out)
+    print("elf2dnro: %s: image %#x, bss %#x%s" % (
+        out_path, image_size, bss_size,
+        ", tls %#x/%#x" % (tls[1], tls[2]) if tls else ""))
 
 
 main()
