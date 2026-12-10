@@ -121,6 +121,7 @@ static Result dlink_run_relocation_table(dlink_module_t *mod, uint32_t offset_ta
     }
 
     void *symbol = NULL;
+    Elf64_Sym *def = NULL;
     dlink_module_t *defining_module = mod;
     if (rela.r_symbol != 0) {
       if (mod->symtab == NULL) {
@@ -131,7 +132,6 @@ static Result dlink_run_relocation_table(dlink_module_t *mod, uint32_t offset_ta
       }
       Elf64_Sym *sym = &mod->symtab[rela.r_symbol];
 
-      Elf64_Sym *def;
       if ((r = dlink_resolve_load_symbol(mod, mod->strtab + sym->st_name, &def,
                                          &defining_module)) != DLINK_OK) {
         return r;
@@ -165,6 +165,24 @@ static Result dlink_run_relocation_table(dlink_module_t *mod, uint32_t offset_ta
       }
       break;
     }
+    case R_AARCH64_TLS_DTPMOD64: {
+      if (defining_module->tls_id == 0) {
+        return DLINK_ERR_TLS_UNSUPPORTED;
+      }
+      *(uint64_t *)((uint8_t *)mod->input.base + rela.r_offset) = defining_module->tls_id;
+      break;
+    }
+    case R_AARCH64_TLS_DTPREL64: {
+      uint64_t *target = (uint64_t *)((uint8_t *)mod->input.base + rela.r_offset);
+      if (table_type == DT_REL) {
+        rela.r_addend = *target;
+      }
+      *target = (def != NULL ? def->st_value : 0) + rela.r_addend;
+      break;
+    }
+    case R_AARCH64_TLS_TPREL64:
+    case R_AARCH64_TLSDESC:
+      return DLINK_ERR_TLS_UNSUPPORTED;
     default:
       return DLINK_ERR_UNRECOGNIZED_RELOC;
     }
@@ -226,6 +244,9 @@ fail:
 
 Result dlink_relocate_module(dlink_module_t *mod) {
   Result r = DLINK_OK;
+  if (mod->input.has_tls && mod->tls_id == 0) {
+    DLINK_ASSERT_OK(fail, dlink_tls_register(mod));
+  }
   DLINK_ASSERT_OK(fail, dlink_run_relocation_table(mod, DT_RELA, DT_RELASZ));
   DLINK_ASSERT_OK(fail, dlink_run_relocation_table(mod, DT_REL, DT_RELSZ));
   DLINK_ASSERT_OK(fail, dlink_run_relocation_table(mod, DT_JMPREL, DT_PLTRELSZ));
