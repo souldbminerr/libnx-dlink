@@ -141,6 +141,8 @@ static Result dlink_run_relocation_table(dlink_module_t *mod, uint32_t offset_ta
     void *delta_symbol = defining_module->input.base;
 
     switch (rela.r_reloc_type) {
+    case 0: /* R_AARCH64_NONE */
+      break;
     case 257:
 
     case 1025:
@@ -213,7 +215,7 @@ static Result dlink_run_relr_table(dlink_module_t *mod) {
           *(uint64_t *)(bias + base + (uint64_t)i * 8) += (uint64_t)bias;
         }
       }
-      base += 64 * 8;
+      base += 63 * 8;
     }
   }
 
