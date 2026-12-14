@@ -35,6 +35,9 @@ make -C test -j8
 
 # loadable test module (the NRO the smoke test dlopen()s)
 make -C test/module -j8
+
+# TLS tests
+make -C test/tlsmodule -j8
 ```
 
 To use from another project, add the repo root to your library path so the
@@ -85,7 +88,6 @@ Without these, loading fails.
 
 example/ is a minimal loadable module: make -C example
 
-Modules must be import-free
 Relocation tables are used verbatim from the link, RELA and packed RELR
 (RELR=36, RELRSZ=35, RELRENT=37).
 

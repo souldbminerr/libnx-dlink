@@ -8,6 +8,48 @@ int dlink_test_host_add(int a, int b) {
   return a + b;
 }
 
+static int (*s_tls_bump)(void);
+static int s_tls_thread_result;
+
+static void tls_thread_main(void *arg) {
+  (void)arg;
+  s_tls_thread_result = s_tls_bump();
+}
+
+/* Expects 0x7D47B + 1 */
+static void run_tls_test(void) {
+  void *mod = dlopen("dlink_tlsmod", RTLD_LOCAL | RTLD_NOW);
+  if (mod == NULL) {
+    printf("[fail] dlink_tlsmod not loaded: %s\n", dlerror());
+    return;
+  }
+  s_tls_bump = (int (*)(void))dlsym(mod, "dlink_tlsmod_bump");
+  if (s_tls_bump == NULL) {
+    printf("[fail] dlink_tlsmod_bump missing: %s\n", dlerror());
+    dlclose(mod);
+    return;
+  }
+  const int first = 0x7D47B + 1;
+  int a = s_tls_bump();
+  printf("[%s] tls main first call 0x%x (expect 0x%x)\n", a == first ? "ok" : "FAIL", a, first);
+
+  Thread t;
+  if (R_SUCCEEDED(threadCreate(&t, tls_thread_main, NULL, NULL, 0x10000, 0x2C, -2)) &&
+      R_SUCCEEDED(threadStart(&t))) {
+    threadWaitForExit(&t);
+    threadClose(&t);
+    printf("[%s] tls second thread first call 0x%x (expect 0x%x)\n",
+           s_tls_thread_result == first ? "ok" : "FAIL", s_tls_thread_result, first);
+  } else {
+    printf("[fail] could not start tls test thread\n");
+  }
+
+  int b = s_tls_bump();
+  printf("[%s] tls main second call 0x%x (expect 0x%x)\n", b == first + 2 ? "ok" : "FAIL", b,
+         first + 2);
+  dlclose(mod);
+}
+
 int main(int argc, char **argv) {
   consoleInit(NULL);
   printf("Dynamic Link test\n");
@@ -97,6 +139,8 @@ int main(int argc, char **argv) {
     }
     dlclose(host);
   }
+
+  run_tls_test();
 
   printf("\ndone. Press + to exit.\n");
 

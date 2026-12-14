@@ -141,6 +141,11 @@ typedef struct {
   void *loader_data;
   bool is_global;
   bool has_run_basic_relocations;
+  bool has_tls;
+  uint32_t tls_off;
+  uint32_t tls_filesz;
+  uint32_t tls_memsz;
+  uint32_t tls_align;
 } module_input_t;
 
 typedef struct {
@@ -160,6 +165,7 @@ struct dlink_module {
   Elf64_Sym *symtab;
   const char *strtab;
   uint32_t *hash;
+  uint32_t tls_id;
 };
 
 struct dlink_loader {
@@ -171,6 +177,22 @@ struct dlink_loader {
 
 extern dlink_list_head_t dlink_module_list_head;
 extern dlink_loader_t dlink_loader_dnro;
+
+#define R_AARCH64_TLS_DTPMOD64 1028
+#define R_AARCH64_TLS_DTPREL64 1029
+#define R_AARCH64_TLS_TPREL64 1030
+#define R_AARCH64_TLSDESC 1031
+
+/* Appended to the NRO when the module has a PT_TLS segment. */
+#define DNRO_TLS_MAGIC 0x534C5444 /* "DTLS" */
+typedef struct {
+  uint32_t magic;
+  uint32_t version;
+  uint32_t offset;
+  uint32_t filesz;
+  uint32_t memsz;
+  uint32_t align;
+} dnro_tls_trailer_t;
 
 #define DNRO_TAG_OFFSET 0x3C
 #define DNRO_TAG_SIZE 4
@@ -189,6 +211,10 @@ Result dlink_relocate_module(dlink_module_t *mod);
 Result dlink_initialize_module(dlink_module_t *mod);
 Result dlink_finalize_module(dlink_module_t *mod);
 Result dlink_destroy_module(dlink_module_t *mod);
+
+/* tls.c */
+Result dlink_tls_register(dlink_module_t *mod);
+void dlink_tls_unregister(dlink_module_t *mod);
 
 /* host.c */
 Result dlink_provide(const char *name, void *addr);

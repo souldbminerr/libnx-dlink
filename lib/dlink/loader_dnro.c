@@ -48,6 +48,21 @@ static Result dlink_dnro_load(module_input_t *spec_out, void *nro_image,
   NroHeader *header = (NroHeader *)((uint8_t *)nro_image + sizeof(NroStart));
   uint32_t nro_bss_size = header->bss_size;
 
+  /* Read the TLS trailer since we can't read post ldr:ro mapping */
+  bool has_tls = false;
+  dnro_tls_trailer_t tls = {0};
+  if (nro_image_size_file >= nro_image_size + sizeof(tls)) {
+    memcpy(&tls, (uint8_t *)nro_image + nro_image_size, sizeof(tls));
+    if (tls.magic == DNRO_TLS_MAGIC) {
+      if (tls.version != 1 || tls.filesz > tls.memsz || tls.memsz > (16u << 20) ||
+          tls.align == 0 || tls.align > 0x1000 || (tls.align & (tls.align - 1)) != 0 ||
+          (uint64_t)tls.offset + tls.filesz > nro_image_size) {
+        return DLINK_ERR_MALFORMED_NRO;
+      }
+      has_tls = true;
+    }
+  }
+
   dlink_dnro_data_t *loader_data = malloc(sizeof(*loader_data));
   if (loader_data == NULL) {
     return DLINK_ERR_OUT_OF_MEMORY;
@@ -98,6 +113,11 @@ static Result dlink_dnro_load(module_input_t *spec_out, void *nro_image,
 
   loader_data->nro_image = nro_image;
   spec_out->base = (void *)nro_base;
+  spec_out->has_tls = has_tls;
+  spec_out->tls_off = tls.offset;
+  spec_out->tls_filesz = tls.filesz;
+  spec_out->tls_memsz = tls.memsz;
+  spec_out->tls_align = tls.align;
   spec_out->loader = &dlink_loader_dnro;
   spec_out->loader_data = loader_data;
   return DLINK_OK;

@@ -229,6 +229,10 @@ Result dlink_destroy_module(dlink_module_t *mod) {
     free(node);
   }
 
+  if (mod->tls_id != 0) {
+    dlink_tls_unregister(mod);
+  }
+
   if (mod->input.loader) {
     mod->input.loader->unload(&mod->input);
   }
